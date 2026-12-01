@@ -27,7 +27,14 @@ def hash_refresh_token(token: str) -> str:
 
 def create_access_token(subject: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
-    to_encode = {"sub": str(subject), "exp": expire}
+    to_encode = {"sub": str(subject), "type": "access", "exp": expire}
+    encoded_jwt = jwt.encode(to_encode, settings.get_jwt_access_secret, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def create_unban_token(subject: str) -> str:
+    """Short-lived token scoped strictly to submitting an unban request while banned."""
+    expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    to_encode = {"sub": str(subject), "type": "unban_request", "exp": expire}
     encoded_jwt = jwt.encode(to_encode, settings.get_jwt_access_secret, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -40,6 +47,20 @@ def create_refresh_token(subject: str, session_id: str) -> Tuple[str, datetime]:
 def verify_access_token(token: str) -> str:
     try:
         payload = jwt.decode(token, settings.get_jwt_access_secret, algorithms=[ALGORITHM])
+        if payload.get("type") == "unban_request":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        return user_id
+    except PyJWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+
+def verify_unban_token(token: str) -> str:
+    try:
+        payload = jwt.decode(token, settings.get_jwt_access_secret, algorithms=[ALGORITHM])
+        if payload.get("type") != "unban_request":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
         user_id: str = payload.get("sub")
         if user_id is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")

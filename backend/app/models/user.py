@@ -42,6 +42,8 @@ class UserResponse(BaseModel):
     name: str
     email: EmailStr
     email_verified: bool = False
+    role: str = "user"
+    is_banned: bool = False
     profile: UserProfile = Field(default_factory=UserProfile)
     preferences: UserPreferences
     created_at: datetime
@@ -53,6 +55,8 @@ class UserInDB(BaseModel):
     email: EmailStr
     password_hash: str
     email_verified: bool = False
+    role: str = "user"
+    is_banned: bool = False
     verification: Optional[OTPModel] = None
     password_reset: Optional[OTPModel] = None
     profile: UserProfile = Field(default_factory=UserProfile)

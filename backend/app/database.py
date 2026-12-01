@@ -42,6 +42,16 @@ async def connect_to_mongo():
             unique=True,
             partialFilterExpression={"status": {"$in": ["Queued", "Generating", "Completed"]}}
         )
+
+        # Unban requests indexes
+        await database.unban_requests.create_index(
+            [("user_id", ASCENDING), ("status", ASCENDING)]
+        )
+        await database.unban_requests.create_index(
+            [("user_id", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"status": "Pending"}
+        )
         
         print("MongoDB indexes initialized.")
     except ConnectionFailure as e:

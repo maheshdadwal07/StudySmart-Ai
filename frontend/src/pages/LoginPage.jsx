@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ShieldAlert, CheckCircle2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { apiFetch } from '../api/client';
 import AuthLayout from '../components/forms/AuthLayout';
 import '../styles/landing.css';
 import '../styles/auth.css';
@@ -54,6 +56,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState('');
+  const [bannedModal, setBannedModal] = useState(null);
+  const [unbanStatus, setUnbanStatus] = useState('idle'); // idle | submitting | submitted | error
+  const [unbanFeedback, setUnbanFeedback] = useState('');
   const { login } = useAuth();
 
   /* ── Validation ── */
@@ -78,13 +83,59 @@ export default function LoginPage() {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      if (err.message === 'UNVERIFIED_EMAIL') {
+      if (err.code === 'ACCOUNT_BANNED') {
+        setBannedModal({
+          message:
+            err.message ||
+            'Your account has been temporarily suspended due to security reasons. Please contact the administrator to request access restoration.',
+          unbanToken: err.unbanToken || '',
+        });
+        setUnbanStatus('idle');
+        setUnbanFeedback('');
+      } else if (err.message === 'UNVERIFIED_EMAIL') {
         setApiError('Your email address has not been verified yet.');
       } else {
         setApiError(err.message || 'Invalid email or password. Please try again.');
       }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleRequestUnban() {
+    if (!bannedModal?.unbanToken || unbanStatus === 'submitting' || unbanStatus === 'submitted') {
+      return;
+    }
+    setUnbanStatus('submitting');
+    setUnbanFeedback('');
+
+    try {
+      const res = await apiFetch('/api/unban-requests', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${bannedModal.unbanToken}`,
+        },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setUnbanStatus('submitted');
+        setUnbanFeedback(
+          data.detail ||
+            'Your unban request has been successfully submitted. Please wait for administrator approval.'
+        );
+      } else {
+        setUnbanStatus('error');
+        setUnbanFeedback(
+          typeof data.detail === 'string'
+            ? data.detail
+            : data.detail?.message || 'Unable to submit unban request. Please try again later.'
+        );
+      }
+    } catch {
+      setUnbanStatus('error');
+      setUnbanFeedback('Unable to submit unban request. Please try again later.');
     }
   }
 
@@ -201,6 +252,154 @@ export default function LoginPage() {
         New to StudySmart AI?
         <Link to="/signup">Create a free account →</Link>
       </div>
+
+      {/* Banned User Suspension Popup */}
+      {bannedModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            backdropFilter: 'blur(2px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '16px',
+          }}
+          onClick={() => setBannedModal(null)}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--card)',
+              border: '1px solid var(--border)',
+              borderRadius: '16px',
+              padding: '24px',
+              width: '100%',
+              maxWidth: '440px',
+              boxShadow: 'var(--shadow-lg)',
+              position: 'relative',
+            }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="banned-modal-title"
+          >
+            <button
+              type="button"
+              onClick={() => setBannedModal(null)}
+              aria-label="Close"
+              style={{
+                position: 'absolute',
+                top: 16,
+                right: 16,
+                background: 'none',
+                border: 'none',
+                color: 'var(--text-muted)',
+                cursor: 'pointer',
+                padding: 4,
+              }}
+            >
+              <X size={18} />
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 16 }}>
+              <div
+                style={{
+                  backgroundColor: 'var(--error-bg)',
+                  color: 'var(--error-text)',
+                  border: '1px solid var(--error-border)',
+                  borderRadius: '50%',
+                  padding: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <ShieldAlert size={22} />
+              </div>
+              <div>
+                <h3
+                  id="banned-modal-title"
+                  style={{
+                    margin: '0 0 8px 0',
+                    fontSize: '18px',
+                    fontWeight: 700,
+                    color: 'var(--text)',
+                  }}
+                >
+                  Account Suspended
+                </h3>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: '14px',
+                    color: 'var(--text-muted)',
+                    lineHeight: '1.55',
+                  }}
+                >
+                  {bannedModal.message}
+                </p>
+              </div>
+            </div>
+
+            {unbanFeedback && (
+              <div
+                style={{
+                  marginBottom: 16,
+                  padding: '11px 14px',
+                  borderRadius: 12,
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  backgroundColor:
+                    unbanStatus === 'submitted' ? 'var(--success-bg)' : 'var(--warning-bg)',
+                  border: `1px solid ${
+                    unbanStatus === 'submitted' ? 'var(--success-border)' : 'var(--warning-border)'
+                  }`,
+                  color:
+                    unbanStatus === 'submitted' ? 'var(--success-text)' : 'var(--warning-text)',
+                }}
+                role="status"
+              >
+                {unbanStatus === 'submitted' && (
+                  <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                )}
+                <span>{unbanFeedback}</span>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                type="button"
+                id="request-unban-btn"
+                className="auth-submit"
+                onClick={handleRequestUnban}
+                disabled={unbanStatus === 'submitting' || unbanStatus === 'submitted'}
+                style={{ marginTop: 0 }}
+              >
+                {unbanStatus === 'submitting' ? <span className="auth-spinner" /> : null}
+                {unbanStatus === 'submitting'
+                  ? 'Submitting Request…'
+                  : unbanStatus === 'submitted'
+                    ? 'Request Submitted'
+                    : 'Request Unban'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setBannedModal(null)}
+                style={{ width: '100%' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AuthLayout>
   );
 }

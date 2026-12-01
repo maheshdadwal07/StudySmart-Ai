@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     openai_api_key: str = ""
 
+    # Admin & Security Configuration
+    admin_email: str = ""
+    admin_password: str = ""
+    admin_name: str = "Administrator"
+    unban_request_cooldown_seconds: int = 60
+    unban_request_max_per_day: int = 5
+
     @property
     def get_jwt_access_secret(self) -> str:
         return self.jwt_access_secret if self.jwt_access_secret else "supersecret_access"

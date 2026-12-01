@@ -10,6 +10,7 @@ from app.security import (
     get_password_hash,
     verify_password,
     create_access_token,
+    create_unban_token,
     create_refresh_token,
     hash_refresh_token,
     verify_refresh_token,
@@ -23,6 +24,15 @@ from app.config import settings
 from app.utils.email_service import send_verification_email, send_password_reset_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+BANNED_MESSAGE = (
+    "Your account has been temporarily suspended due to security reasons. "
+    "Please contact the administrator to request access restoration."
+)
+ADMIN_LOGIN_RESTRICTED_MESSAGE = (
+    "This account is reserved for administrator access. "
+    "Please use the Admin Portal to sign in."
+)
 
 class VerifyEmailRequest(BaseModel):
     email: EmailStr
@@ -39,12 +49,32 @@ class ResetPasswordRequest(BaseModel):
     otp: str
     new_password: str
 
-async def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
+async def get_authenticated_account(token: str = Depends(oauth2_scheme)) -> dict:
     user_id = verify_access_token(token)
+    try:
+        obj_id = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     db = get_database()
-    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    user = await db.users.find_one({"_id": obj_id})
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if user.get("is_banned", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_type": "account_banned",
+                "message": BANNED_MESSAGE,
+            },
+        )
+    return user
+
+async def get_current_user(user: dict = Depends(get_authenticated_account)) -> dict:
+    if user.get("role") == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator accounts cannot access standard user endpoints.",
+        )
     return user
 
 def set_refresh_cookie(response: Response, refresh_token: str):
@@ -106,6 +136,8 @@ async def register(user_data: UserCreate, background_tasks: BackgroundTasks):
             "email": email_normalized,
             "password_hash": get_password_hash(user_data.password),
             "email_verified": False,
+            "role": "user",
+            "is_banned": False,
             "verification": verification_state,
             "preferences": {"theme": "light", "email_notifications": True},
             "sessions": [],
@@ -208,6 +240,26 @@ async def login(user_data: UserLogin, response: Response):
     user = await db.users.find_one({"email": email_normalized})
     if not user or not verify_password(user_data.password, user["password_hash"]):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
+
+    if user.get("role") == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_type": "admin_login_restricted",
+                "message": ADMIN_LOGIN_RESTRICTED_MESSAGE,
+            },
+        )
+
+    if user.get("is_banned", False):
+        unban_token = create_unban_token(str(user["_id"]))
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_type": "account_banned",
+                "message": BANNED_MESSAGE,
+                "unban_token": unban_token,
+            },
+        )
         
     if not user.get("email_verified", False):
         raise HTTPException(
@@ -249,6 +301,16 @@ async def refresh(request: Request, response: Response):
     user = await db.users.find_one({"_id": ObjectId(user_id_str)})
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    if user.get("is_banned", False):
+        clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_type": "account_banned",
+                "message": BANNED_MESSAGE,
+            },
+        )
         
     current_session = None
     for s in user.get("sessions", []):
@@ -313,7 +375,7 @@ async def logout(request: Request, response: Response):
     return {"detail": "Logged out successfully"}
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: dict = Depends(get_current_user)):
+async def get_me(current_user: dict = Depends(get_authenticated_account)):
     current_user["_id"] = str(current_user["_id"])
     return current_user
 

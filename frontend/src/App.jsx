@@ -17,6 +17,7 @@ import UploadsPage from './pages/UploadsPage'
 import ProgressPage from './pages/ProgressPage'
 import StudyMode from './pages/StudyMode'
 import QuestionMode from './pages/QuestionMode'
+import AdminPage from './pages/AdminPage'
 
 function App() {
   const { user } = useAuth();
@@ -76,6 +77,9 @@ function App() {
       {/* Standalone workspace routes (no sidebar) */}
       <Route path="/study-mode"    element={<StudyMode />} />
       <Route path="/question-mode" element={<QuestionMode />} />
+
+      {/* Admin Portal */}
+      <Route path="/admin"         element={<AdminPage />} />
     </Routes>
   )
 }

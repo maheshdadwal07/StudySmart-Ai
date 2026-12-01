@@ -16,8 +16,9 @@ const CLEAN_BASE = API_BASE.replace(/\/+$/, '');
 
 export async function apiFetch(url, options = {}) {
   const headers = new Headers(options.headers || {});
+  const hasExplicitAuth = headers.has('Authorization');
   
-  if (accessToken) {
+  if (accessToken && !hasExplicitAuth) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
   
@@ -32,8 +33,8 @@ export async function apiFetch(url, options = {}) {
 
   let response = await fetch(finalUrl, fetchOptions);
 
-  // If 401 Unauthorized, and this wasn't an auth endpoint itself
-  if (response.status === 401 && !url.includes('/api/auth/')) {
+  // If 401 Unauthorized, and this wasn't an auth endpoint or explicit-token call
+  if (response.status === 401 && !url.includes('/api/auth/') && !hasExplicitAuth) {
     if (!isRefreshing) {
       isRefreshing = true;
       const refreshUrl = `${CLEAN_BASE}/api/auth/refresh`;
@@ -69,6 +70,24 @@ export async function apiFetch(url, options = {}) {
         credentials: options.credentials || 'include',
       };
       response = await fetch(finalUrl, retryOptions);
+    }
+  }
+
+  if (
+    response.status === 403 &&
+    !url.includes('/api/auth/login') &&
+    !url.includes('/api/admin/login') &&
+    !url.includes('/api/unban-requests')
+  ) {
+    try {
+      const cloned = response.clone();
+      const errBody = await cloned.json();
+      if (errBody?.detail?.error_type === 'account_banned') {
+        setAccessToken(null);
+        window.dispatchEvent(new CustomEvent('studysmart:account-banned', { detail: errBody.detail }));
+      }
+    } catch {
+      // Ignore non-JSON 403 responses
     }
   }
 
